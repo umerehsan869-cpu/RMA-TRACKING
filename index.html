@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RMA Tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
+<!-- Firebase (free cloud database, no backend server needed) -->
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<style>
+  :root{
+    --navy:#16324F;
+    --navy-light:#1D4267;
+    --teal:#2A8C82;
+    --teal-light:#E3F1EF;
+    --bg:#F6F5F1;
+    --card:#FFFFFF;
+    --border:#E3E1D8;
+    --text:#25292E;
+    --text-mut:#6B7178;
+    --red:#C0392B; --red-bg:#FBEAE8;
+    --amber:#B7791F; --amber-bg:#FDF3E1;
+    --green:#1E7B4D; --green-bg:#E5F5EC;
+    --gray:#6B7178; --gray-bg:#EEEDE7;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; font-family:'Inter',sans-serif; background:var(--bg); color:var(--text);
+    padding:32px 40px 80px;
+  }
+  h1{
+    font-size:26px; font-weight:700; color:var(--navy); margin:0;
+    letter-spacing:-0.01em;
+  }
+  .sub{color:var(--text-mut); font-size:13.5px; margin-top:4px;}
+  .topbar{display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:24px; flex-wrap:wrap; gap:16px;}
+  .btn{
+    background:var(--navy); color:#fff; border:none; padding:10px 18px; border-radius:8px;
+    font-family:inherit; font-weight:600; font-size:14px; cursor:pointer; transition:background .15s;
+  }
+  .btn:hover{background:var(--navy-light);}
+  .btn.secondary{background:transparent; color:var(--navy); border:1.5px solid var(--border);}
+  .btn.secondary:hover{border-color:var(--navy);}
+  .btn.small{padding:5px 10px; font-size:12.5px; border-radius:6px;}
+  .btn.danger{background:transparent; color:var(--red); border:1.5px solid var(--red-bg);}
+  .btn.danger:hover{background:var(--red-bg);}
+
+  .stats{display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin-bottom:28px;}
+  .stat{background:var(--card); border:1px solid var(--border); border-radius:10px; padding:14px 16px;}
+  .stat .label{font-size:12px; color:var(--text-mut); font-weight:600; text-transform:uppercase; letter-spacing:.03em;}
+  .stat .val{font-family:'IBM Plex Mono',monospace; font-size:22px; font-weight:600; color:var(--navy); margin-top:4px;}
+
+  .panel{background:var(--card); border:1px solid var(--border); border-radius:12px; overflow:hidden;}
+  .toolbar{display:flex; gap:10px; padding:14px 16px; border-bottom:1px solid var(--border); flex-wrap:wrap; align-items:center;}
+  .toolbar input, .toolbar select{
+    font-family:inherit; font-size:13.5px; padding:8px 10px; border:1px solid var(--border); border-radius:7px;
+    background:#fff; color:var(--text);
+  }
+  .toolbar input[type=text]{flex:1; min-width:160px;}
+
+  table{width:100%; border-collapse:collapse; font-size:13.5px;}
+  th{
+    text-align:left; padding:10px 12px; background:#FAFAF7; color:var(--text-mut);
+    font-weight:600; font-size:11.5px; text-transform:uppercase; letter-spacing:.03em;
+    border-bottom:1px solid var(--border); white-space:nowrap;
+  }
+  td{padding:11px 12px; border-bottom:1px solid var(--border); vertical-align:middle;}
+  tr:last-child td{border-bottom:none;}
+  tr:hover td{background:#FBFAF7;}
+  .mono{font-family:'IBM Plex Mono',monospace; font-weight:500;}
+  .badge{
+    display:inline-block; padding:3px 9px; border-radius:20px; font-size:11.5px; font-weight:600;
+  }
+  .badge.open{background:var(--red-bg); color:var(--red);}
+  .badge.transit{background:var(--amber-bg); color:var(--amber);}
+  .badge.received{background:var(--amber-bg); color:var(--amber);}
+  .badge.closed{background:var(--green-bg); color:var(--green);}
+  .badge.cancelled{background:var(--gray-bg); color:var(--gray);}
+  .empty{padding:60px 20px; text-align:center; color:var(--text-mut);}
+  .empty .big{font-size:15px; font-weight:600; color:var(--text); margin-bottom:6px;}
+  .actions-cell{display:flex; gap:6px;}
+
+  .overlay{
+    position:fixed; inset:0; background:rgba(22,50,79,0.45); display:none;
+    align-items:flex-start; justify-content:center; padding:40px 20px; overflow-y:auto; z-index:50;
+  }
+  .overlay.show{display:flex;}
+  .modal{
+    background:#fff; border-radius:14px; padding:28px 30px; width:100%; max-width:640px;
+    box-shadow:0 20px 60px rgba(0,0,0,0.2);
+  }
+  .modal h2{margin:0 0 18px; font-size:18px; color:var(--navy);}
+  .grid2{display:grid; grid-template-columns:1fr 1fr; gap:14px 16px;}
+  .field{display:flex; flex-direction:column; gap:5px;}
+  .field.full{grid-column:1/-1;}
+  .field label{font-size:12px; font-weight:600; color:var(--text-mut);}
+  .field input, .field select, .field textarea{
+    font-family:inherit; font-size:14px; padding:9px 10px; border:1px solid var(--border);
+    border-radius:7px; background:#fff; color:var(--text);
+  }
+  .field textarea{resize:vertical; min-height:50px;}
+  .modal-actions{display:flex; justify-content:flex-end; gap:10px; margin-top:22px;}
+  .loading{padding:40px; text-align:center; color:var(--text-mut); font-size:14px;}
+  .toast{
+    position:fixed; bottom:24px; left:50%; transform:translateX(-50%); background:var(--navy); color:#fff;
+    padding:10px 20px; border-radius:8px; font-size:13.5px; opacity:0; transition:opacity .2s; pointer-events:none; z-index:100;
+  }
+  .toast.show{opacity:1;}
+  .tabs{display:flex; gap:6px; margin-bottom:24px; border-bottom:1px solid var(--border);}
+  .tab-btn{
+    background:none; border:none; font-family:inherit; font-size:14.5px; font-weight:600;
+    color:var(--text-mut); padding:10px 4px; margin-right:22px; cursor:pointer;
+    border-bottom:2.5px solid transparent; transition:color .15s, border-color .15s;
+  }
+  .tab-btn:hover{color:var(--navy);}
+  .tab-btn.active{color:var(--navy); border-bottom-color:var(--teal);}
+  .view{display:none;}
+  .view.active{display:block;}
+  .badge.lowstock{background:var(--red-bg); color:var(--red);}
+</style>
+</head>
+<body>
+
+<div class="tabs">
+  <button class="tab-btn active" data-tab="rma">RMA Tracker</button>
+  <button class="tab-btn" data-tab="inventory">Inventory</button>
+</div>
+
+<div class="view active" id="rmaView">
+
+<div class="topbar">
+  <div>
+    <h1>RMA Tracker</h1>
+    <div class="sub">Return merchandise authorizations across channels and vendors</div>
+  </div>
+  <button class="btn" id="newBtn">+ New RMA</button>
+</div>
+
+<div class="stats" id="stats"></div>
+
+<div class="panel">
+  <div class="toolbar">
+    <input type="text" id="search" placeholder="Search RMA #, order #, SKU, customer...">
+    <select id="filterStatus">
+      <option value="">All statuses</option>
+      <option>Open</option><option>In Transit</option><option>Received</option><option>Closed</option><option>Cancelled</option>
+    </select>
+    <select id="filterChannel">
+      <option value="">All channels</option>
+      <option>Amazon</option><option>Commercial</option><option>BoxProof</option><option>NewEgg</option><option>Other</option>
+    </select>
+  </div>
+  <div id="tableWrap"><div class="loading">Loading RMAs…</div></div>
+</div>
+
+<div class="overlay" id="overlay">
+  <div class="modal">
+    <h2 id="modalTitle">New RMA</h2>
+    <div class="grid2" id="formGrid"></div>
+    <div class="modal-actions">
+      <button class="btn secondary" id="cancelBtn">Cancel</button>
+      <button class="btn" id="saveBtn">Save RMA</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+</div><!-- /rmaView -->
+
+<div class="view" id="invView">
+
+  <div class="topbar">
+    <div>
+      <h1>Inventory</h1>
+      <div class="sub">Stock on hand, separate from RMA records</div>
+    </div>
+    <button class="btn" id="newInvBtn">+ New Item</button>
+  </div>
+
+  <div class="stats" id="invStats"></div>
+
+  <div class="panel">
+    <div class="toolbar">
+      <input type="text" id="invSearch" placeholder="Search SKU, item name, location, vendor...">
+    </div>
+    <div id="invTableWrap"><div class="loading">Loading inventory…</div></div>
+  </div>
+
+  <div class="overlay" id="invOverlay">
+    <div class="modal">
+      <h2 id="invModalTitle">New Item</h2>
+      <div class="grid2" id="invFormGrid"></div>
+      <div class="modal-actions">
+        <button class="btn secondary" id="invCancelBtn">Cancel</button>
+        <button class="btn" id="invSaveBtn">Save Item</button>
+      </div>
+    </div>
+  </div>
+
+</div><!-- /invView -->
+
+
+
+
+
+
+<script>
+/* ============================================================
+   CLOUD STORAGE — Firebase Firestore
+   ------------------------------------------------------------
+   1. Go to https://console.firebase.google.com -> Add project
+      (free "Spark" plan is enough).
+   2. In the project: Build -> Firestore Database -> Create database
+      (start in "test mode" to get going quickly, lock down rules later).
+   3. Project settings (gear icon) -> General -> "Your apps" -> Add app -> Web (</>) 
+      -> copy the firebaseConfig object it gives you.
+   4. Paste it below, replacing the placeholder values.
+   ============================================================ */
+const firebaseConfig = {
+  apiKey: "AIzaSyBkmxvaz0lw0lvgL55DzoicfRMEGMddEcQ",
+  authDomain: "rma-tracker-622da.firebaseapp.com",
+  projectId: "rma-tracker-622da",
+  storageBucket: "rma-tracker-622da.firebasestorage.app",
+  messagingSenderId: "554476609473",
+  appId: "1:554476609473:web:c1ddb18bf682be8c821940"
+};
+
+const COLLECTIONS = {
+  "record:": "rma_records",
+  "inv:": "inventory_records",
+};
+function collectionFor(prefixOrKey){
+  const p = Object.keys(COLLECTIONS).find(p => prefixOrKey.startsWith(p));
+  return p ? COLLECTIONS[p] : COLLECTIONS["record:"];
+}
+
+let _db = null;
+function db(){
+  if(!_db){
+    firebase.initializeApp(firebaseConfig);
+    _db = firebase.firestore();
+  }
+  return _db;
+}
+
+window.storage = {
+  // key/prefix looks like "record:<uuid>" or "inv:<uuid>" — the uuid is the Firestore doc id
+  async list(prefix) {
+    const snap = await db().collection(collectionFor(prefix)).get();
+    const keys = [];
+    snap.forEach(doc => keys.push(prefix + doc.id));
+    return { keys };
+  },
+  async get(key) {
+    const id = key.split(':')[1];
+    const doc = await db().collection(collectionFor(key)).doc(id).get();
+    if(!doc.exists) return { value: null };
+    return { value: JSON.stringify(doc.data()) };
+  },
+  async set(key, value) {
+    const id = key.split(':')[1];
+    await db().collection(collectionFor(key)).doc(id).set(JSON.parse(value));
+  },
+  async delete(key) {
+    const id = key.split(':')[1];
+    await db().collection(collectionFor(key)).doc(id).delete();
+  }
+};
+
+// Show a clear warning banner if the config hasn't been filled in yet
+if(firebaseConfig.apiKey === "PASTE_YOUR_API_KEY"){
+  window.addEventListener('DOMContentLoaded', ()=>{
+    const b = document.createElement('div');
+    b.style.cssText = "background:#C0392B;color:#fff;padding:10px 16px;font-family:Inter,sans-serif;font-size:13.5px;text-align:center;";
+    b.textContent = "⚠ Firebase isn't configured yet — data won't save. Edit firebaseConfig near the bottom of this file.";
+    document.body.prepend(b);
+  });
+}
+</script>
+
+<script>
+const CHANNELS = ["Amazon","Commercial","BoxProof","NewEgg","Other"];
+const STATUSES = ["Open","In Transit","Received","Closed","Cancelled"];
+const REASONS = ["Defective","Fulfillment Error","Change of mind","Shipping Damage","Dead on arrival","Incompatible","No longer needed","Other"];
+const DISPOSITIONS = ["Open box","Factory Sealed","Missing Box","Opened and unopened"];
+
+const FIELDS = [
+  {k:"rmaNum", label:"RMA #", type:"text"},
+  {k:"dateOpened", label:"Date opened", type:"date"},
+  {k:"orderNum", label:"PO#", type:"text"},
+  {k:"channel", label:"Channel", type:"select", opts:CHANNELS},
+  {k:"customer", label:"Return tracking", type:"text"},
+  {k:"product", label:"Serial number", type:"text"},
+  {k:"sku", label:"SKU", type:"text"},
+  {k:"return reason", label:"return reason by customer", type:"text", full:true},
+  {k:"qty", label:"Qty returned", type:"number"},
+  {k:"vendor", label:"Vendor", type:"text"},
+  {k:"reason", label:"Return reason", type:"select", opts:REASONS},
+  {k:"status", label:"Status", type:"select", opts:STATUSES},
+  {k:"dateReceived", label:"Date applied", type:"date"},
+  {k:"disposition", label:"Disposition", type:"select", opts:DISPOSITIONS},
+  {k:"return tracking", label:"tracking", type:"text"},
+  {k:"dateClosed", label:"Date closed", type:"date"},
+  {k:"notes", label:"Notes", type:"textarea", full:true},
+];
+
+let records = [];
+let editingId = null;
+
+const FIELDS_INV = [
+  {k:"sku", label:"SKU", type:"text"},
+  {k:"itemName", label:"Item name", type:"text"},
+  {k:"qty", label:"Qty on hand", type:"number"},
+  {k:"reorderPoint", label:"Reorder point", type:"number"},
+  {k:"location", label:"Location", type:"text"},
+  {k:"vendor", label:"Vendor", type:"text"},
+  {k:"unitCost", label:"Unit cost ($)", type:"number"},
+  {k:"notes", label:"Notes", type:"textarea", full:true},
+];
+let invRecords = [];
+let invEditingId = null;
+
+function toast(msg){
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(()=>t.classList.remove('show'), 2200);
+}
+
+function fmtMoney(n){
+  if(n === null || n === undefined || n === "" || isNaN(n)) return "–";
+  return "$" + Number(n).toLocaleString(undefined,{minimumFractionDigits:2, maximumFractionDigits:2});
+}
+
+function daysOpen(r){
+  if(!r.dateOpened) return null;
+  const start = new Date(r.dateOpened);
+  const end = r.dateClosed ? new Date(r.dateClosed) : new Date();
+  const diff = Math.round((end - start) / 86400000);
+  return diff >= 0 ? diff : null;
+}
+
+async function loadRecords(){
+  try{
+    const list = await window.storage.list('record:', false);
+    const keys = (list && list.keys) || [];
+    const recs = [];
+    for(const k of keys){
+      try{
+        const res = await window.storage.get(k, false);
+        if(res && res.value) recs.push(JSON.parse(res.value));
+      }catch(e){}
+    }
+    recs.sort((a,b)=> (b.dateOpened||"").localeCompare(a.dateOpened||""));
+    records = recs;
+  }catch(e){
+    records = [];
+    toast("Couldn't load saved data");
+  }
+  renderStats();
+  renderTable();
+}
+
+async function saveRecord(rec){
+  await window.storage.set('record:' + rec.id, JSON.stringify(rec), false);
+}
+
+async function deleteRecord(id){
+  await window.storage.delete('record:' + id, false);
+  records = records.filter(r => r.id !== id);
+  renderStats();
+  renderTable();
+  toast("RMA deleted");
+}
+
+function nextRmaNum(){
+  let max = 1000;
+  records.forEach(r=>{
+    const m = (r.rmaNum||"").match(/(\d+)$/);
+    if(m) max = Math.max(max, parseInt(m[1]));
+  });
+  return "RMA-" + (max + 1);
+}
+
+function renderStats(){
+  const total = records.length;
+  const open = records.filter(r=>["Open","In Transit","Received"].includes(r.status)).length;
+  const closed = records.filter(r=>r.status==="Closed").length;
+  const closedDays = records.filter(r=>r.status==="Closed").map(daysOpen).filter(d=>d!==null);
+  const avgDays = closedDays.length ? Math.round(closedDays.reduce((a,b)=>a+b,0)/closedDays.length*10)/10 : null;
+
+  const stats = [
+    {label:"Total RMAs", val: total},
+    {label:"Open / in progress", val: open},
+    {label:"Closed", val: closed},
+    {label:"Avg. days to resolve", val: avgDays !== null ? avgDays : "–"},
+  ];
+  document.getElementById('stats').innerHTML = stats.map(s=>
+    `<div class="stat"><div class="label">${s.label}</div><div class="val">${s.val}</div></div>`
+  ).join('');
+}
+
+function statusBadgeClass(status){
+  return {"Open":"open","In Transit":"transit","Received":"received","Closed":"closed","Cancelled":"cancelled"}[status] || "cancelled";
+}
+
+function renderTable(){
+  const search = document.getElementById('search').value.toLowerCase();
+  const fStatus = document.getElementById('filterStatus').value;
+  const fChannel = document.getElementById('filterChannel').value;
+
+  let rows = records.filter(r=>{
+    if(fStatus && r.status !== fStatus) return false;
+    if(fChannel && r.channel !== fChannel) return false;
+    if(search){
+      const hay = [r.rmaNum,r.orderNum,r.sku,r.customer,r.product].join(' ').toLowerCase();
+      if(!hay.includes(search)) return false;
+    }
+    return true;
+  });
+
+  const wrap = document.getElementById('tableWrap');
+  if(records.length === 0){
+    wrap.innerHTML = `<div class="empty"><div class="big">No RMAs yet</div>Log your first return to start tracking.</div>`;
+    return;
+  }
+  if(rows.length === 0){
+    wrap.innerHTML = `<div class="empty"><div class="big">No matches</div>Try adjusting your search or filters.</div>`;
+    return;
+  }
+
+  const head = `<tr>
+    <th>RMA #</th><th>Opened</th><th>Order #</th><th>Channel</th><th>SKU</th>
+    <th>Reason</th><th>Vendor</th><th>Status</th><th>Days open</th><th></th>
+  </tr>`;
+
+  const body = rows.map(r=>{
+    const d = daysOpen(r);
+    return `<tr>
+      <td class="mono">${r.rmaNum||""}</td>
+      <td>${r.dateOpened||"–"}</td>
+      <td>${r.orderNum||"–"}</td>
+      <td>${r.channel||"–"}</td>
+      <td class="mono">${r.sku||"–"}</td>
+      <td>${r.reason||"–"}</td>
+      <td>${r.vendor||"–"}</td>
+      <td><span class="badge ${statusBadgeClass(r.status)}">${r.status||"–"}</span></td>
+      <td>${d !== null ? d : "–"}</td>
+      <td class="actions-cell">
+        <button class="btn small secondary" data-edit="${r.id}">Edit</button>
+        <button class="btn small danger" data-del="${r.id}">Delete</button>
+      </td>
+    </tr>`;
+  }).join('');
+
+  wrap.innerHTML = `<table><thead>${head}</thead><tbody>${body}</tbody></table>`;
+
+  wrap.querySelectorAll('[data-edit]').forEach(btn=>{
+    btn.addEventListener('click', ()=> openModal(btn.getAttribute('data-edit')));
+  });
+  wrap.querySelectorAll('[data-del]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      if(confirm('Delete this RMA? This can\'t be undone.')) deleteRecord(btn.getAttribute('data-del'));
+    });
+  });
+}
+
+function fieldInput(f, val){
+  const v = val === undefined || val === null ? "" : val;
+  if(f.type === "select"){
+    return `<select data-k="${f.k}">${f.opts.map(o=>`<option value="${o}" ${o===v?'selected':''}>${o===""?"—":o}</option>`).join('')}</select>`;
+  }
+  if(f.type === "textarea"){
+    return `<textarea data-k="${f.k}">${v}</textarea>`;
+  }
+  return `<input type="${f.type}" data-k="${f.k}" value="${v}" ${f.auto?'readonly':''} step="${f.type==='number'?'0.01':''}">`;
+}
+
+function openModal(id){
+  editingId = id || null;
+  const rec = id ? records.find(r=>r.id===id) : { id: crypto.randomUUID(), rmaNum: nextRmaNum(), status:"Open", dateOpened: new Date().toISOString().slice(0,10) };
+  document.getElementById('modalTitle').textContent = id ? `Edit ${rec.rmaNum}` : "New RMA";
+  document.getElementById('formGrid').innerHTML = FIELDS.map(f=>
+    `<div class="field ${f.full?'full':''}"><label>${f.label}</label>${fieldInput(f, rec[f.k])}</div>`
+  ).join('');
+  document.getElementById('overlay').classList.add('show');
+  document.getElementById('formGrid').dataset.recId = rec.id;
+}
+
+function closeModal(){
+  document.getElementById('overlay').classList.remove('show');
+  editingId = null;
+}
+
+async function handleSave(){
+  const grid = document.getElementById('formGrid');
+  const id = grid.dataset.recId;
+  const rec = { id };
+  FIELDS.forEach(f=>{
+    const el = grid.querySelector(`[data-k="${f.k}"]`);
+    rec[f.k] = el ? el.value : "";
+  });
+  if(!rec.rmaNum){ toast("RMA # is required"); return; }
+  try{
+    await saveRecord(rec);
+    toast(editingId ? "RMA updated" : "RMA created");
+    closeModal();
+    await loadRecords();
+  }catch(e){
+    toast("Couldn't save — try again");
+  }
+}
+
+document.getElementById('newBtn').addEventListener('click', ()=> openModal(null));
+document.getElementById('cancelBtn').addEventListener('click', closeModal);
+document.getElementById('saveBtn').addEventListener('click', handleSave);
+document.getElementById('overlay').addEventListener('click', (e)=>{ if(e.target.id==='overlay') closeModal(); });
+document.getElementById('search').addEventListener('input', renderTable);
+document.getElementById('filterStatus').addEventListener('change', renderTable);
+document.getElementById('filterChannel').addEventListener('change', renderTable);
+
+/* ============================ INVENTORY ============================ */
+
+async function loadInventory(){
+  try{
+    const list = await window.storage.list('inv:');
+    const keys = (list && list.keys) || [];
+    const recs = [];
+    for(const k of keys){
+      try{
+        const res = await window.storage.get(k);
+        if(res && res.value) recs.push(JSON.parse(res.value));
+      }catch(e){}
+    }
+    recs.sort((a,b)=> (a.sku||"").localeCompare(b.sku||""));
+    invRecords = recs;
+  }catch(e){
+    invRecords = [];
+    toast("Couldn't load inventory");
+  }
+  renderInvStats();
+  renderInvTable();
+}
+
+async function saveInvRecord(rec){
+  await window.storage.set('inv:' + rec.id, JSON.stringify(rec));
+}
+
+async function deleteInvRecord(id){
+  await window.storage.delete('inv:' + id);
+  invRecords = invRecords.filter(r => r.id !== id);
+  renderInvStats();
+  renderInvTable();
+  toast("Item deleted");
+}
+
+function isLowStock(r){
+  const qty = parseFloat(r.qty);
+  const rp = parseFloat(r.reorderPoint);
+  if(isNaN(qty) || isNaN(rp)) return false;
+  return qty <= rp;
+}
+
+function renderInvStats(){
+  const totalSkus = invRecords.length;
+  const totalUnits = invRecords.reduce((s,r)=> s + (parseFloat(r.qty)||0), 0);
+  const lowStock = invRecords.filter(isLowStock).length;
+  const totalValue = invRecords.reduce((s,r)=> s + (parseFloat(r.qty)||0) * (parseFloat(r.unitCost)||0), 0);
+
+  const stats = [
+    {label:"Total SKUs", val: totalSkus},
+    {label:"Units on hand", val: totalUnits},
+    {label:"Low stock items", val: lowStock},
+    {label:"Inventory value", val: fmtMoney(totalValue)},
+  ];
+  document.getElementById('invStats').innerHTML = stats.map(s=>
+    `<div class="stat"><div class="label">${s.label}</div><div class="val">${s.val}</div></div>`
+  ).join('');
+}
+
+function renderInvTable(){
+  const search = document.getElementById('invSearch').value.toLowerCase();
+
+  let rows = invRecords.filter(r=>{
+    if(search){
+      const hay = [r.sku,r.itemName,r.location,r.vendor].join(' ').toLowerCase();
+      if(!hay.includes(search)) return false;
+    }
+    return true;
+  });
+
+  const wrap = document.getElementById('invTableWrap');
+  if(invRecords.length === 0){
+    wrap.innerHTML = `<div class="empty"><div class="big">No inventory items yet</div>Add your first item to start tracking stock.</div>`;
+    return;
+  }
+  if(rows.length === 0){
+    wrap.innerHTML = `<div class="empty"><div class="big">No matches</div>Try adjusting your search.</div>`;
+    return;
+  }
+
+  const head = `<tr>
+    <th>SKU</th><th>Item name</th><th>Qty on hand</th><th>Reorder pt</th>
+    <th>Location</th><th>Vendor</th><th>Unit cost</th><th>Value</th><th></th>
+  </tr>`;
+
+  const body = rows.map(r=>{
+    const qty = parseFloat(r.qty)||0;
+    const cost = parseFloat(r.unitCost)||0;
+    const low = isLowStock(r);
+    return `<tr>
+      <td class="mono">${r.sku||"–"}</td>
+      <td>${r.itemName||"–"}</td>
+      <td>${r.qty!==undefined && r.qty!=="" ? r.qty : "–"} ${low?'<span class="badge lowstock">low</span>':''}</td>
+      <td>${r.reorderPoint!==undefined && r.reorderPoint!=="" ? r.reorderPoint : "–"}</td>
+      <td>${r.location||"–"}</td>
+      <td>${r.vendor||"–"}</td>
+      <td>${r.unitCost!==undefined && r.unitCost!=="" ? fmtMoney(cost) : "–"}</td>
+      <td>${fmtMoney(qty*cost)}</td>
+      <td class="actions-cell">
+        <button class="btn small secondary" data-inv-edit="${r.id}">Edit</button>
+        <button class="btn small danger" data-inv-del="${r.id}">Delete</button>
+      </td>
+    </tr>`;
+  }).join('');
+
+  wrap.innerHTML = `<table><thead>${head}</thead><tbody>${body}</tbody></table>`;
+
+  wrap.querySelectorAll('[data-inv-edit]').forEach(btn=>{
+    btn.addEventListener('click', ()=> openInvModal(btn.getAttribute('data-inv-edit')));
+  });
+  wrap.querySelectorAll('[data-inv-del]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      if(confirm('Delete this item? This can\'t be undone.')) deleteInvRecord(btn.getAttribute('data-inv-del'));
+    });
+  });
+}
+
+function openInvModal(id){
+  invEditingId = id || null;
+  const rec = id ? invRecords.find(r=>r.id===id) : { id: crypto.randomUUID() };
+  document.getElementById('invModalTitle').textContent = id ? `Edit ${rec.sku||'item'}` : "New Item";
+  document.getElementById('invFormGrid').innerHTML = FIELDS_INV.map(f=>
+    `<div class="field ${f.full?'full':''}"><label>${f.label}</label>${fieldInput(f, rec[f.k])}</div>`
+  ).join('');
+  document.getElementById('invOverlay').classList.add('show');
+  document.getElementById('invFormGrid').dataset.recId = rec.id;
+}
+
+function closeInvModal(){
+  document.getElementById('invOverlay').classList.remove('show');
+  invEditingId = null;
+}
+
+async function handleInvSave(){
+  const grid = document.getElementById('invFormGrid');
+  const id = grid.dataset.recId;
+  const rec = { id };
+  FIELDS_INV.forEach(f=>{
+    const el = grid.querySelector(`[data-k="${f.k}"]`);
+    rec[f.k] = el ? el.value : "";
+  });
+  if(!rec.sku){ toast("SKU is required"); return; }
+  try{
+    await saveInvRecord(rec);
+    toast(invEditingId ? "Item updated" : "Item added");
+    closeInvModal();
+    await loadInventory();
+  }catch(e){
+    toast("Couldn't save — try again");
+  }
+}
+
+document.getElementById('newInvBtn').addEventListener('click', ()=> openInvModal(null));
+document.getElementById('invCancelBtn').addEventListener('click', closeInvModal);
+document.getElementById('invSaveBtn').addEventListener('click', handleInvSave);
+document.getElementById('invOverlay').addEventListener('click', (e)=>{ if(e.target.id==='invOverlay') closeInvModal(); });
+document.getElementById('invSearch').addEventListener('input', renderInvTable);
+
+/* ============================ TABS ============================ */
+document.querySelectorAll('.tab-btn').forEach(btn=>{
+  btn.addEventListener('click', ()=>{
+    document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
+    document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
+    btn.classList.add('active');
+    const tab = btn.getAttribute('data-tab');
+    document.getElementById(tab === 'rma' ? 'rmaView' : 'invView').classList.add('active');
+  });
+});
+
+loadInventory();
+loadRecords();
+</script>
+
+</body>
+</html>
